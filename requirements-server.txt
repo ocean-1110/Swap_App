@@ -1,0 +1,7 @@
+# Remote GPU server (Linux or Windows cloud machine with an NVIDIA GPU). No GUI needed.
+numpy>=1.26
+opencv-python-headless>=4.9
+onnx>=1.16
+scipy>=1.11
+websockets>=13
+onnxruntime-gpu[cuda,cudnn]>=1.21

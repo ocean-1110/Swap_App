@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Downloaded model weights (fetched automatically on first run; too large for git)
+models/
+*.onnx
+*.npy
+
+# Local user data
+settings.json
+settings.test.json
+snapshots/
+faces/
+
+# Build output
+build/
+dist/
+*.spec

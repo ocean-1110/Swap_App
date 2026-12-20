@@ -1,0 +1,3 @@
+# NVIDIA GPUs. Pulls CUDA + cuDNN runtime DLLs as pip wheels, so no separate CUDA Toolkit
+# install is needed. Requires a recent NVIDIA driver (update via GeForce Experience / nvidia.com).
+onnxruntime-gpu[cuda,cudnn]>=1.21

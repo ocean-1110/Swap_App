@@ -1,0 +1,10 @@
+# Common dependencies (the ONNX Runtime package is chosen by install.bat:
+#   NVIDIA -> requirements-cuda.txt, AMD/Intel -> onnxruntime-directml, CPU -> onnxruntime)
+numpy>=1.26
+opencv-python>=4.9
+onnx>=1.16
+scipy>=1.11
+PySide6>=6.6
+pyvirtualcam>=0.11
+pygrabber>=0.2
+websockets>=13
