@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Optional, Tuple
 
 import cv2
@@ -57,30 +58,66 @@ def transform_points(points: np.ndarray, matrix: np.ndarray) -> np.ndarray:
     return cv2.transform(points.reshape(-1, 1, 2).astype(np.float32), matrix).reshape(-1, 2)
 
 
-def paste_back(frame: np.ndarray, crop: np.ndarray, mask: np.ndarray, matrix: np.ndarray) -> np.ndarray:
-    """Blend the processed crop back into the frame using the inverse affine transform."""
+def paste_into(frame: np.ndarray, crop: np.ndarray, mask: np.ndarray, matrix: np.ndarray, alpha: float = 1.0) -> None:
+    """Blend the processed crop back into `frame` IN PLACE using the inverse affine transform.
+
+    Only the face's bounding region is touched, and the blend is a single OpenCV pass
+    (cv2.blendLinear) on uint8 data, which is much cheaper than float numpy math.
+    """
     h, w = frame.shape[:2]
     ch, cw = crop.shape[:2]
     inv = cv2.invertAffineTransform(matrix)
     corners = transform_points(np.array([[0, 0], [cw, 0], [cw, ch], [0, ch]], dtype=np.float32), inv)
     x1, y1 = np.clip(np.floor(corners.min(axis=0)).astype(int), 0, [w, h])
     x2, y2 = np.clip(np.ceil(corners.max(axis=0)).astype(int), 0, [w, h])
-    pw, ph = x2 - x1, y2 - y1
+    pw, ph = int(x2 - x1), int(y2 - y1)
     if pw <= 0 or ph <= 0:
-        return frame
+        return
     paste_matrix = inv.copy()
     paste_matrix[0, 2] -= x1
     paste_matrix[1, 2] -= y1
-    inv_mask = cv2.warpAffine(mask.astype(np.float32), paste_matrix, (pw, ph)).clip(0, 1)[:, :, None]
+    weight = cv2.warpAffine(mask if mask.dtype == np.float32 else mask.astype(np.float32), paste_matrix, (pw, ph))
+    if alpha != 1.0:
+        weight *= alpha
+    np.clip(weight, 0, 1, out=weight)
     inv_crop = cv2.warpAffine(crop, paste_matrix, (pw, ph), borderMode=cv2.BORDER_REPLICATE)
+    region = frame[y1:y2, x1:x2]
+    frame[y1:y2, x1:x2] = cv2.blendLinear(inv_crop, region, weight, 1.0 - weight)
+
+
+def paste_back(frame: np.ndarray, crop: np.ndarray, mask: np.ndarray, matrix: np.ndarray) -> np.ndarray:
+    """Copying variant of paste_into (kept for callers that need the original frame untouched)."""
     out = frame.copy()
-    region = out[y1:y2, x1:x2].astype(np.float32)
-    out[y1:y2, x1:x2] = (region * (1 - inv_mask) + inv_crop.astype(np.float32) * inv_mask).clip(0, 255).astype(np.uint8)
+    paste_into(out, crop, mask, matrix)
     return out
 
 
+def to_blob(img: np.ndarray, mean, std) -> np.ndarray:
+    """BGR uint8 HWC -> normalised RGB float32 NCHW in one optimised pass where possible."""
+    mean = np.asarray(mean, np.float32)
+    std = np.asarray(std, np.float32)
+    if np.all(std == std[0]):
+        # (x/255 - mean) / std  ==  (x - 255*mean) * 1/(255*std)
+        return cv2.dnn.blobFromImage(img, 1.0 / (255.0 * float(std[0])), None,
+                                     tuple(float(m) * 255.0 for m in mean[::-1]), swapRB=True, crop=False)
+    blob = cv2.dnn.blobFromImage(img, 1.0 / 255.0, None, (0, 0, 0), swapRB=True, crop=False)
+    return ((blob - mean.reshape(1, 3, 1, 1)) / std.reshape(1, 3, 1, 1)).astype(np.float32)
+
+
+def from_chw(out: np.ndarray, scale: float = 255.0, offset: float = 0.0) -> np.ndarray:
+    """RGB float CHW -> BGR uint8 HWC, computing clip(out*scale+offset) with saturation in one pass."""
+    hwc = cv2.merge([np.ascontiguousarray(out[2]), np.ascontiguousarray(out[1]), np.ascontiguousarray(out[0])])
+    np.clip(hwc, -offset / scale if scale else 0, (255.0 - offset) / scale if scale else 0, out=hwc)
+    return cv2.convertScaleAbs(hwc, alpha=scale, beta=offset)
+
+
 def box_mask(size: int, blur: float, padding: Tuple[int, int, int, int] = (0, 0, 0, 0)) -> np.ndarray:
-    """Soft rectangular mask. padding = top, right, bottom, left in percent."""
+    """Soft rectangular mask (cached: it only depends on its parameters). padding = top, right, bottom, left in %."""
+    return _box_mask(int(size), round(float(blur), 3), tuple(int(p) for p in padding))
+
+
+@lru_cache(maxsize=64)
+def _box_mask(size: int, blur: float, padding: Tuple[int, int, int, int]) -> np.ndarray:
     blur_amount = int(size * 0.5 * blur)
     blur_area = max(blur_amount // 2, 1)
     mask = np.ones((size, size), np.float32)
@@ -90,6 +127,7 @@ def box_mask(size: int, blur: float, padding: Tuple[int, int, int, int] = (0, 0,
     mask[:, -max(blur_area, int(size * padding[1] / 100)):] = 0
     if blur_amount > 0:
         mask = cv2.GaussianBlur(mask, (0, 0), blur_amount * 0.25)
+    mask.setflags(write=False)
     return mask
 
 

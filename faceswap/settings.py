@@ -17,6 +17,7 @@ class Settings:
     remote_url: str = "ws://127.0.0.1:8765"
     remote_token: str = ""
     remote_jpeg_quality: int = 85
+    parallel_frames: int = 0               # 0 = auto (2 on GPU, 1 on CPU); frames rendered at the same time
 
     # camera
     camera: str = "0"                      # device index or a video file path

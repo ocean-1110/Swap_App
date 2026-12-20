@@ -14,7 +14,7 @@ import numpy as np
 from scipy.spatial.transform import Rotation
 
 from . import models
-from .face_utils import Face, warp_face
+from .face_utils import Face, from_chw, to_blob, warp_face
 from .runtime import POOL
 
 # LivePortrait keypoint indices (21 implicit keypoints)
@@ -53,7 +53,7 @@ TEMPLATE = "arcface_128"
 
 def _prepare(crop: np.ndarray) -> np.ndarray:
     small = cv2.resize(crop, (SIZE // 2, SIZE // 2), interpolation=cv2.INTER_AREA)
-    return (small[:, :, ::-1].astype(np.float32) / 255.0).transpose(2, 0, 1)[None].astype(np.float32)
+    return to_blob(small, (0.0, 0.0, 0.0), (1.0, 1.0, 1.0))
 
 
 class ExpressionRestorer:
@@ -96,7 +96,7 @@ class ExpressionRestorer:
         gen = POOL.get(models.FILES["live_portrait_generator"].path)
         out = gen.run(None, {"feature_volume": feature_volume, "source": source_points.astype(np.float32),
                              "target": target_points.astype(np.float32)})[0][0]
-        out = (out.transpose(1, 2, 0).clip(0, 1) * 255.0).astype(np.uint8)[:, :, ::-1]
+        out = from_chw(out, 255.0, 0.0)
         if out.shape[0] != SIZE:
             out = cv2.resize(out, (SIZE, SIZE))
         return out, matrix

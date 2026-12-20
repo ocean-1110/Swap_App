@@ -65,7 +65,11 @@ def _providers(device: str, gpu_id: int) -> List:
             "CPUExecutionProvider",
         ]
     if device == "cuda":
-        return [("CUDAExecutionProvider", {"device_id": gpu_id, "cudnn_conv_algo_search": "HEURISTIC",
+        # All input shapes in this app are fixed, so an exhaustive cuDNN search (done once during
+        # warm-up) picks the fastest convolution kernels; max workspace allows the faster algorithms.
+        return [("CUDAExecutionProvider", {"device_id": gpu_id, "cudnn_conv_algo_search": "EXHAUSTIVE",
+                                           "cudnn_conv_use_max_workspace": "1",
+                                           "do_copy_in_default_stream": "1",
                                            "arena_extend_strategy": "kSameAsRequested"}),
                 "CPUExecutionProvider"]
     if device == "directml":

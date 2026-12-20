@@ -30,7 +30,7 @@ class FaceDetector:
         h, w = frame.shape[:2]
         scale = min(self.size / h, self.size / w, 1.0)
         resized = cv2.resize(frame, (int(w * scale), int(h * scale))) if scale < 1.0 else frame
-        canvas = np.zeros((self.size, self.size, 3), np.float32)
+        canvas = np.zeros((self.size, self.size, 3), np.uint8)
         canvas[:resized.shape[0], :resized.shape[1]] = resized
         ratio = np.array([w / resized.shape[1], h / resized.shape[0]], np.float32)
         return canvas, ratio
@@ -52,7 +52,7 @@ class FaceDetector:
 
     def _scrfd(self, canvas: np.ndarray):
         sess = POOL.get(models.FILES[self.model].path)
-        blob = ((canvas - 127.5) / 128.0).transpose(2, 0, 1)[None].astype(np.float32)
+        blob = cv2.dnn.blobFromImage(canvas, 1.0 / 128.0, None, (127.5, 127.5, 127.5), swapRB=False, crop=False)
         out = sess.run(None, {sess.get_inputs()[0].name: blob})
         boxes, scores, kps = [], [], []
         for idx, stride in enumerate((8, 16, 32)):
@@ -73,7 +73,7 @@ class FaceDetector:
 
     def _yolo(self, canvas: np.ndarray):
         sess = POOL.get(models.FILES[self.model].path)
-        blob = (canvas / 255.0).transpose(2, 0, 1)[None].astype(np.float32)
+        blob = cv2.dnn.blobFromImage(canvas, 1.0 / 255.0, None, (0, 0, 0), swapRB=False, crop=False)
         det = np.squeeze(sess.run(None, {sess.get_inputs()[0].name: blob})[0]).T
         b_raw, s_raw, k_raw = det[:, :4], det[:, 4], det[:, 5:]
         keep = np.where(s_raw > self.score)[0]
@@ -132,6 +132,6 @@ class Recognizer:
     def embed(self, frame: np.ndarray, kps: np.ndarray):
         sess = POOL.get(models.FILES["arcface_w600k_r50"].path)
         crop, _ = warp_face(frame, kps, "arcface_112_v2", 112)
-        blob = (crop.astype(np.float32) / 127.5 - 1)[:, :, ::-1].transpose(2, 0, 1)[None].astype(np.float32)
+        blob = cv2.dnn.blobFromImage(crop, 1.0 / 127.5, None, (127.5, 127.5, 127.5), swapRB=True, crop=False)
         emb = sess.run(None, {sess.get_inputs()[0].name: blob})[0].ravel()
         return emb, emb / np.linalg.norm(emb)

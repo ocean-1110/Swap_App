@@ -6,7 +6,7 @@ from typing import List, Optional, Tuple
 import numpy as np
 
 from . import models
-from .face_utils import Face, warp_face
+from .face_utils import Face, from_chw, to_blob, warp_face
 from .paths import MODELS_DIR
 from .runtime import POOL
 
@@ -86,20 +86,22 @@ class FaceSwapper:
         identity = self._balanced(source_vec, target)
         sess = POOL.get(models.FILES[self.spec.key].path)
         names = [i.name for i in sess.get_inputs()]
-        mean = np.array(self.spec.mean, np.float32)
-        std = np.array(self.spec.std, np.float32)
+        denorm = self.spec.type in ("ghost", "hyperswap")
+        std0, mean0 = float(self.spec.std[0]), float(self.spec.mean[0])
         outs = []
         for tile in tiles:
-            blob = ((tile[:, :, ::-1].astype(np.float32) / 255.0 - mean) / std).transpose(2, 0, 1)[None]
             feeds = {}
             for name in names:
                 if name == "source":
                     feeds[name] = identity
                 elif name == "target":
-                    feeds[name] = blob.astype(np.float32)
-            out = sess.run(None, feeds)[0][0].transpose(1, 2, 0)
-            if self.spec.type in ("ghost", "hyperswap"):
-                out = out * std + mean
-            outs.append((out.clip(0, 1)[:, :, ::-1] * 255).astype(np.float32))
+                    feeds[name] = to_blob(np.ascontiguousarray(tile), self.spec.mean, self.spec.std)
+            out = sess.run(None, feeds)[0][0]
+            if denorm:   # model output is normalised: x*std+mean, then *255
+                outs.append(from_chw(out, 255.0 * std0, 255.0 * mean0))
+            else:
+                outs.append(from_chw(out, 255.0, 0.0))
+        if n == 1:
+            return outs[0], matrix
         swapped = np.stack(outs).reshape(n, n, size, size, 3).transpose(2, 0, 3, 1, 4).reshape(boost, boost, 3)
-        return swapped.round().clip(0, 255).astype(np.uint8), matrix
+        return np.ascontiguousarray(swapped), matrix

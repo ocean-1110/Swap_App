@@ -53,6 +53,22 @@ To build a portable `.exe`, run `build_exe.bat` (PyInstaller). The output goes t
 
 Timings for every stage show under the preview, so you can see what each feature costs on your PC.
 
+### Getting the most speed
+
+How the engine stays fast:
+- **Parallel frames** (Backend tab, Auto = 2 on GPU). One thread detects faces in order while 2 or more workers render frames at the same time. The GPU runs one frame's models while the CPU blends another. That gives about +35% fps, at the cost of about 1 frame of extra latency.
+- **No queueing.** A camera frame is taken only when a worker is free, so the delay never builds up.
+- **Low CPU overhead per frame.** Pre/post-processing uses one-pass `cv2.dnn.blobFromImage` and `cv2.blendLinear`. Color statistics come from 64×64 thumbnails, the mouth pass-through only touches the mouth box, masks are cached, and there is one frame copy per frame. That is about 4× less CPU work than v1.0.
+- **Warm-up.** All models are loaded and run once when you press Start or change a model. On NVIDIA, cuDNN also picks the fastest kernels then, so the first frames don't stutter.
+- The **virtual camera** is fed from its own output thread.
+
+What you can do, ordered by impact:
+1. Use an **NVIDIA GPU with CUDA** (`install.bat` option 1). The exe uses DirectML, which works on every GPU but is slower on NVIDIA than CUDA. Choose **TensorRT** on the Backend tab for another ~1.5–2×; the first start takes a few minutes while engines build.
+2. **InSwapper 128 FP16**, pixel boost **128**. Each boost step multiplies the swap cost: 256 = 4×, 512 = 16×.
+3. **Largest face only**, detector size **320** (or 160 if your face fills the frame).
+4. Use **Mouth pass-through** for lips; it's almost free. Expression restore and the 512-px enhancers are the most expensive features.
+5. 1280×720 camera input is plenty; 1080p mainly costs capture and blending time.
+
 ### Runtimes
 
 | Device | Package | Notes |
@@ -121,7 +137,7 @@ licenses for its models.
 ```
 faceswap/
   gui.py          PySide6 desktop app
-  engine.py       background thread: camera -> pipeline -> virtual cam / preview
+  engine.py       threads: camera -> detect/track -> parallel render workers -> output (virtual cam / preview)
   pipeline.py     per-frame processing chain
   analyser.py     SCRFD / YOLOFace detection, 2DFAN4 / FAN-68-5 landmarks, ArcFace embedding
   swapper.py      InSwapper, HyperSwap, AlphaFace, Ghost, SimSwap (+ pixel boost)

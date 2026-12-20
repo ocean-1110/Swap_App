@@ -6,7 +6,7 @@ from typing import List, Tuple
 import numpy as np
 
 from . import models
-from .face_utils import Face, warp_face
+from .face_utils import Face, from_chw, to_blob, warp_face
 from .runtime import POOL
 
 
@@ -20,7 +20,7 @@ class FaceEnhancer:
 
     def enhance(self, frame: np.ndarray, face: Face) -> Tuple[np.ndarray, np.ndarray]:
         crop, matrix = warp_face(frame, face.kps, self.spec.template, self.spec.size)
-        blob = ((crop[:, :, ::-1].astype(np.float32) / 255.0 - 0.5) / 0.5).transpose(2, 0, 1)[None].astype(np.float32)
+        blob = to_blob(crop, (0.5, 0.5, 0.5), (0.5, 0.5, 0.5))
         sess = POOL.get(models.FILES[self.spec.key].path)
         feeds = {}
         for inp in sess.get_inputs():
@@ -29,6 +29,4 @@ class FaceEnhancer:
             elif inp.name == "weight":
                 feeds[inp.name] = np.array([self.fidelity], dtype=np.double)
         out = sess.run(None, feeds)[0][0]
-        out = ((np.clip(out, -1, 1) + 1) / 2).transpose(1, 2, 0)
-        out = (out * 255.0).round().astype(np.uint8)[:, :, ::-1]
-        return out, matrix
+        return from_chw(out, 127.5, 127.5), matrix   # [-1, 1] -> [0, 255]

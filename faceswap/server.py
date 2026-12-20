@@ -49,6 +49,7 @@ def make_handler(token: str, device: str):
                         pipeline.apply(s)
                         images = [decode_jpeg(base64.b64decode(b)) for b in msg.get("sources", [])]
                         count = pipeline.set_source_array([i for i in images if i is not None])
+                        pipeline.warmup(s)   # no stall on the first streamed frames
                     ws.send(json.dumps({"type": "ready", "sources": count, "device": POOL.device}))
                     print(f"[server] client configured: swapper={s.swapper}, sources={count}")
                 elif pipeline is not None:

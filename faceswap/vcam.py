@@ -5,6 +5,7 @@ Studio 28+) or the Unity Capture driver.
 """
 from __future__ import annotations
 
+import threading
 from typing import Optional
 
 import cv2
@@ -17,6 +18,7 @@ class VirtualCamera:
         self.size = (0, 0)
         self.error = ""
         self.device = ""
+        self._lock = threading.Lock()   # start/stop (engine thread) vs send (output thread)
 
     @property
     def active(self) -> bool:
@@ -24,6 +26,10 @@ class VirtualCamera:
 
     def start(self, width: int, height: int, fps: int, backend: str = "obs") -> bool:
         self.stop()
+        with self._lock:
+            return self._start(width, height, fps, backend)
+
+    def _start(self, width: int, height: int, fps: int, backend: str) -> bool:
         try:
             import pyvirtualcam
             self._cam = pyvirtualcam.Camera(width=width, height=height, fps=fps, backend=backend,
@@ -39,20 +45,22 @@ class VirtualCamera:
             return False
 
     def send(self, frame: np.ndarray) -> None:
-        if self._cam is None:
-            return
-        w, h = self.size
-        if frame.shape[1] != w or frame.shape[0] != h:
-            frame = letterbox(frame, w, h)
-        self._cam.send(frame)
+        with self._lock:
+            if self._cam is None:
+                return
+            w, h = self.size
+            if frame.shape[1] != w or frame.shape[0] != h:
+                frame = letterbox(frame, w, h)
+            self._cam.send(frame)
 
     def stop(self) -> None:
-        if self._cam is not None:
-            try:
-                self._cam.close()
-            except Exception:
-                pass
-        self._cam = None
+        with self._lock:
+            if self._cam is not None:
+                try:
+                    self._cam.close()
+                except Exception:
+                    pass
+            self._cam = None
 
 
 def letterbox(frame: np.ndarray, w: int, h: int) -> np.ndarray:

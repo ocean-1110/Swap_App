@@ -451,6 +451,11 @@ class MainWindow(QMainWindow):
         gid.setValue(self.s.gpu_id)
         gid.valueChanged.connect(lambda v: self._set("gpu_id", v))
         f1.addRow("GPU index", gid)
+        f1.addRow("Parallel frames", self._combo("parallel_frames", [(0, "Auto (2 on GPU, 1 on CPU)"), (1, "1 (lowest latency)"),
+                                                                     (2, "2 (recommended for GPU)"), (3, "3 (max fps)"),
+                                                                     (4, "4")]))
+        f1.addRow(hint("Renders several frames at once so the GPU never waits for the CPU. "
+                       "More = higher fps, slightly more delay (+1 frame each)."))
         f1.addRow(hint("Installed runtimes: " + ", ".join(available_devices()) +
                        ".  NVIDIA: run install.bat and choose CUDA.  AMD/Intel: choose DirectML."))
         lay.addWidget(g1)
@@ -713,10 +718,11 @@ class MainWindow(QMainWindow):
             img = np.ascontiguousarray(img)
             qimg = QImage(img.data, img.shape[1], img.shape[0], img.strides[0], QImage.Format_BGR888)
             self.preview.setPixmap(QPixmap.fromImage(qimg))
-            parts = [f"{timings.get('fps', 0):.1f} fps", f"total {timings.get('total', 0):.0f} ms",
+            parts = [f"{timings.get('fps', 0):.1f} fps", f"latency {timings.get('latency', 0):.0f} ms",
+                     f"frame {timings.get('total', 0):.0f} ms", f"x{int(timings.get('workers', 1))} parallel",
                      f"faces {int(timings.get('faces', 0))}"]
             parts += [f"{k} {v:.0f}" for k, v in timings.items()
-                      if k in ("detect", "landmarks", "embed", "swap", "mask", "expression", "enhance", "mouth", "network")]
+                      if k in ("detect", "landmarks", "embed", "swap", "blend", "expression", "enhance", "mouth", "network")]
             vc = " | virtual cam ON" if self.engine.vcam.active else ""
             self.stats.setText("   ".join(parts) + vc)
         finally:
